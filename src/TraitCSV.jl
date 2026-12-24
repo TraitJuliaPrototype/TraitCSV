@@ -2,8 +2,9 @@
     TraitCSV
 
 A CSV reader written with traits (`CSVCore`), producing TraitTables tables. The column types it
-can produce are a trait, `CSVColumn`; a cell type of another package joins by a membership
-(InlineStrings' `String15`, in an extension), which invalidates no compiled code of the reader. This module is the ordinary layer: `TraitCSV.read(path)`.
+can produce are open: a cell type joins by a membership in `CSVCell`, a column type in `CSVColumn` (InlineStrings'
+`String15`, in an extension); neither invalidates compiled code of the reader. This module is the ordinary layer:
+`TraitCSV.read(path)` to look at a file, `TraitCSV.read(path, Visit)` for a program, whose struct `Visit` is the schema.
 """
 module TraitCSV
 using TraitWorld
@@ -11,28 +12,86 @@ using TraitTables: TraitTables, Table
 
 include("CSVCore.jl")
 using .CSVCore
-export CSVColumn
+export CSVColumn, CSVCell, CSVError
 
 """
-    TraitCSV.read(path; delim = ',', types = nothing) -> TraitTables.Table
+    TraitCSV.read(path, S; delim = ',') -> Table{S}
 
-Read a CSV file. Each column gets the first column type in `types` whose cells all parse: by
+Read a CSV file of a known schema: `S` is a struct, one row's fields.
+
+    struct Visit
+        group::String
+        hour::Int
+        conc::Union{Missing, Float64}
+    end
+    t = TraitCSV.read("visit1.csv", Visit)
+
+- A field is the column of its name, in any order; a column that no field names is not read.
+- A cell may be empty only where the field's type allows it: `Union{Missing, T}`.
+- `t.conc` is a `Vector{Union{Missing, Float64}}`, in a session and in a built program; `t[i]` is a `Visit`.
+- A file that does not fit raises a [`CSVError`](@ref): one line with the file, the line, the column and the cell.
+- A field's type is `String`, or any type with `tryparse` that is declared a cell type: `@implement CSVCell T`.
+
+To find the struct for a file, read it without one: `schema(TraitCSV.read("visit1.csv"))`.
+"""
+function read(path::AbstractString, ::Type{S}; delim::Union{Char,UInt8} = ',') where {S}
+    f = _fields(S)
+    return Table{S}(f.names, CSVCore.readschema(Base.read(path, String), UInt8(delim), f, String(path)))
+end
+"Read CSV text of a known schema (see `TraitCSV.read`)."
+function parse(text::AbstractString, ::Type{S}; delim::Union{Char,UInt8} = ',') where {S}
+    f = _fields(S)
+    return Table{S}(f.names, CSVCore.readschema(String(text), UInt8(delim), f, ""))
+end
+
+# What is compiled for a schema: this one function, which lists the struct's fields for the reader's loops.
+# Rust's `derive(Deserialize)` and Swift's `Codable` write such code per struct too.
+@generated function _fields(::Type{S}) where {S}
+    isconcretetype(S) && isstructtype(S) && fieldcount(S) > 0 ||
+        return :(throw(ArgumentError($("a schema is a struct with a field for each column, not $S"))))
+    add = Any[]
+    for n in fieldnames(S)
+        T = fieldtype(S, n)
+        type = TraitTables.TableCore.typetext(Base.nonmissingtype(T))
+        push!(add, :(CSVCore.addfield!(f, $(String(n)), $type, _column(Vector{$T}, $(String(n))))))
+    end
+    return quote
+        f = CSVCore.Fields($(string(nameof(S))))
+        $(add...)
+        return f
+    end
+end
+@inline function _column(::Type{V}, name::String) where {V}
+    c = V()
+    return c isa CSVColumn ? c : _nocolumntype(eltype(V), name)
+end
+@noinline _nocolumntype(@nospecialize(T), name::String) = throw(ArgumentError(
+    "field $name: no cell is read as $T. Declare how: define tryparse(::Type{$T}, cell::AbstractString), then @implement CSVCell $T"))
+
+"""
+    TraitCSV.read(path; delim = ',', types = nothing) -> Table
+
+Read a CSV file to look at it. Each column gets the first column type in `types` whose cells all parse: by
 default `Int`, `Float64`, `Union{Missing, Int}`, `Union{Missing, Float64}` (an empty cell is missing), `String`. `types` lists empty columns of the candidate types, in order,
 for instance `[Int[], Float64[], String15[], String[]]`.
+
+The file decides the types here, so a program that is built or reads more than one file states them:
+`TraitCSV.read(path, Visit)`.
 """
 function read(path::AbstractString; delim::Union{Char,UInt8} = ',', types = nothing)
-    return parse(Base.read(path, String); delim, types)
+    return CSVCore.readtable(Base.read(path, String), UInt8(delim), _types(types), String(path))
 end
 "Read CSV text (see `TraitCSV.read`)."
 function parse(text::AbstractString; delim::Union{Char,UInt8} = ',', types = nothing)
-    ts = CSVCore.defaulttypes()
-    if types !== nothing
-        empty!(ts)
-        for c in types
-            CSVCore.addtype!(ts, c)
-        end
+    return CSVCore.readtable(String(text), UInt8(delim), _types(types), "")
+end
+_types(::Nothing) = CSVCore.defaulttypes()
+function _types(types)
+    ts = CSVColumn[]
+    for c in types
+        CSVCore.addtype!(ts, c)
     end
-    return CSVCore.readtable(String(text), UInt8(delim), ts)
+    return ts
 end
 
 # a precompile workload, run while the package image is built: every default column type, quoted
@@ -45,6 +104,14 @@ if Base.generating_output(true)
     path = tempname() * ".csv"
     Base.write(path, "x,y\n0.1,1\n0.2,2\n")
     TraitTables.summary_text(read(path))
+    S = @NamedTuple{x::Float64, y::Int}                                     # a schema's columns, each with and without gaps
+    read(path, S)
+    for f in ("x,y\n0.1,\n", "x,y\n0.1,a\n", "x\n0.1\n")
+        try; parse(f, S) catch e; sprint(showerror, e) end
+    end
+    parse("a,b,c,d,e\n1,2.5,,x,\n,,y,z,true\n",
+          @NamedTuple{a::Union{Missing,Int}, b::Union{Missing,Float64}, c::Union{Missing,String}, d::String, e::Union{Missing,Bool}})
+    parse("a\ntrue\n", @NamedTuple{a::Bool})
     rm(path; force = true)
     end
 end
