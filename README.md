@@ -6,17 +6,17 @@ A CSV reader written with traits, producing TraitTables tables. What it can prod
 
 ```julia
 t = TraitCSV.read("visit1.csv")         # to look: the file decides the types
-schema(t, :Visit)                       # prints the struct the file asks for
-
-struct Visit
-    group::String
-    hour::Int
-    conc::Union{Missing, Float64}
-end
+@schema Visit t                         # at the prompt: defines the struct the file asks for, and shows it:
+# struct Visit
+#     group::String
+#     hour::Int
+#     conc::Union{Missing, Float64}
+# end
 t = TraitCSV.read("visit1.csv", Visit)  # in a program: the struct decides
 t.conc                                  # a Vector{Union{Missing, Float64}}, in a session and in a built program
 ```
 
+- **In a file, write the struct.** `schema(t, :Visit)` prints it to paste; `@schema` (TraitTables) is for the prompt, and a program built from the session holds the struct it defined.
 - **A field is the column of its name,** in any order. A column that no field names is not read.
 - **A cell may be empty only where the field says so:** `Union{Missing, T}`.
 - **A file that does not fit** raises a `CSVError`, one line with the file, the line, the column and the cell: `visit.csv, line 3, column hour: "9h" is no Int`. Its fields `file`, `line`, `column`, `cell` and `msg` are strings and a number.

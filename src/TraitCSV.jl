@@ -32,7 +32,8 @@ Read a CSV file of a known schema: `S` is a struct, one row's fields.
 - A file that does not fit raises a [`CSVError`](@ref): one line with the file, the line, the column and the cell.
 - A field's type is `String`, or any type with `tryparse` that is declared a cell type: `@implement CSVCell T`.
 
-To find the struct for a file, read it without one: `schema(TraitCSV.read("visit1.csv"))`.
+To find the struct for a file, read it without one, `t = TraitCSV.read("visit1.csv")`: at the prompt `@schema Visit t`
+defines it, and `schema(t, :Visit)` prints it.
 """
 function read(path::AbstractString, ::Type{S}; delim::Union{Char,UInt8} = ',') where {S}
     f = _fields(S)
