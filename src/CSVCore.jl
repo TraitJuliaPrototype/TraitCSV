@@ -19,7 +19,7 @@ using TraitTables: TraitTables, Column, Table
 export CSVColumn, CSVCell, CSVError, Fields, addfield!, cellat, parsecell!, emptylike, defaulttypes, addtype!, readtable, readschema
 
 "The cell in the bytes `a` to `b` of the text (empty where `b < a`)."
-cellat(s::String, a::Int, b::Int) = b < a ? SubString(s, 1, 0) : SubString(s, a, thisind(s, b))
+cellat(s::String, a::Int, b::Int)::SubString{String} = b < a ? SubString(s, 1, 0) : SubString(s, a, thisind(s, b))
 
 "A cell type the reader parses by Julia's `tryparse(T, cell)`, `nothing` where the cell is no `T`. `@implement CSVCell T` makes `T` and `Union{Missing, T}` types of a column."
 @trait CSVCell begin
@@ -55,9 +55,9 @@ end
 end
 
 "The column types tried by default, in order: `Int`, `Float64`, the two with missing cells, `String`."
-defaulttypes() = CSVColumn[Int[], Float64[], Union{Missing,Int}[], Union{Missing,Float64}[], String[]]
+defaulttypes()::Vector{CSVColumn} = CSVColumn[Int[], Float64[], Union{Missing,Int}[], Union{Missing,Float64}[], String[]]
 "Append a candidate column type (an empty column of it) to `types`."
-addtype!(types::Vector{CSVColumn}, c::CSVColumn) = (push!(types, c); types)
+addtype!(types::Vector{CSVColumn}, c::CSVColumn)::Vector{CSVColumn} = (push!(types, c); types)
 
 # --- errors ------------------------------------------------------------------------------------------
 
@@ -81,7 +81,7 @@ function Base.showerror(io::IO, e::CSVError)
     print(io, ": ", e.msg)
 end
 "A cell for a message: quoted, a long one cut."
-_quoted(cell::String) = string('"', length(cell) > 40 ? string(first(cell, 40), "…") : cell, '"')
+_quoted(cell::String)::String = string('"', length(cell) > 40 ? string(first(cell, 40), "…") : cell, '"')
 
 # --- scanning: the cells' spans, per column (plain code over bytes) --------------------------------
 
@@ -93,7 +93,7 @@ struct Cells
 end
 
 "The cells of CSV text. Blank lines are skipped; a byte-order mark at the start is no part of the first name."
-function scan(s::String, delim::UInt8, file::String)
+function scan(s::String, delim::UInt8, file::String)::Cells
     b = codeunits(s)
     n = length(b)
     names = String[]
@@ -154,7 +154,7 @@ end
 # --- reading: code per candidate column type --------------------------------------------------
 
 "Parse the cells into `c`, up to the first that does not fit: its row, 0 where all do."
-function fillcolumn(c::CSVColumn, s::String, spans::Vector{UnitRange{Int}})
+function fillcolumn(c::CSVColumn, s::String, spans::Vector{UnitRange{Int}})::Int
     for i in eachindex(spans)
         parsecell!(c, s, first(spans[i]), last(spans[i])) || return i
     end
@@ -162,7 +162,7 @@ function fillcolumn(c::CSVColumn, s::String, spans::Vector{UnitRange{Int}})
 end
 
 "Read CSV text into a table; each column gets the first of `types` whose cells all parse."
-function readtable(s::String, delim::UInt8, types::Vector{CSVColumn}, file::String)
+function readtable(s::String, delim::UInt8, types::Vector{CSVColumn}, file::String)::Table{Any}
     x = scan(s, delim, file)
     names = x.names
     cols = Column[]
@@ -190,7 +190,7 @@ struct Fields
 end
 Fields(schema::String) = Fields(schema, String[], String[], CSVColumn[])
 "Add a field: its name, its type as text, an empty column of it (the door is compiled once, `@nospecialize`)."
-Base.@nospecializeinfer function addfield!(f::Fields, name::String, type::String, @nospecialize(c::CSVColumn))
+Base.@nospecializeinfer function addfield!(f::Fields, name::String, type::String, @nospecialize(c::CSVColumn))::Nothing
     push!(f.names, name)
     push!(f.types, type)
     push!(f.cols, c)
@@ -198,7 +198,7 @@ Base.@nospecializeinfer function addfield!(f::Fields, name::String, type::String
 end
 
 "The cell at `r` of a column did not fit `type`: what the file has there, and what the schema wants."
-function badcell(file::String, line::Int, cell::String, name::String, type::String, schema::String)
+function badcell(file::String, line::Int, cell::String, name::String, type::String, schema::String)::CSVError
     isempty(cell) && return CSVError(file, line, name, cell,
         "the cell is empty, and $schema allows no missing cell here ($name::Union{Missing, $type} does)")
     return CSVError(file, line, name, cell, "$(_quoted(cell)) is no $type")
@@ -208,7 +208,7 @@ end
 Read the columns a schema names from CSV text, into its empty columns `f.cols`, which are returned filled. A field is
 the column of its name, wherever it stands in the file; a column no field names is not read.
 """
-function readschema(s::String, delim::UInt8, f::Fields, file::String)
+function readschema(s::String, delim::UInt8, f::Fields, file::String)::Vector{Column}
     x = scan(s, delim, file)
     out = Column[]
     for k in eachindex(f.names)
