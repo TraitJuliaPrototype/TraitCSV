@@ -15,7 +15,7 @@
 module CSVCore
 using TraitWorld
 using TraitTables: TraitTables, Column, Table
-@trait_module
+@enforce_fully_typed @trait_module check = bounds
 export CSVColumn, CSVCell, CSVError, Fields, addfield!, cellat, parsecell!, emptylike, defaulttypes, addtype!, readtable, readschema
 
 "The cell in the bytes `a` to `b` of the text (empty where `b < a`)."
