@@ -11,7 +11,7 @@
 #   - Each attempt runs code compiled per column type: the reader hands the empty column over as the wrapper
 #     `compiled_for(c)`, whose code is compiled for the column's type (traits §7.4, §7.6), in a session
 #     and in a closed build. No loop is compiled per schema: a schema comes as its columns' names and empty
-#     columns (`Fields`). `CSVColumn` erases nothing by default.
+#     columns (`Fields`).
 module CSVCore
 using TraitWorld
 using TraitTables: TraitTables, Column, Table
