@@ -10,17 +10,17 @@ t = TraitCSV.read("visit1.csv")         # to look: the file decides the types
 # struct Visit
 #     group::String
 #     hour::Int
-#     conc::Union{Missing, Float64}
+#     conc::Option{Float64}
 # end
 t = TraitCSV.read("visit1.csv", Visit)  # in a program: the struct decides
-t.conc                                  # a Vector{Union{Missing, Float64}}, in a session and in a built program
+t.conc                                  # a Vector{Option{Float64}}, in a session and in a built program
 ```
 
 - **In a file, write the struct.** `schema(t, :Visit)` prints it to paste; `@schema` (TraitTables) is for the prompt, and a program built from the session holds the struct it defined.
 - **A field is the column of its name,** in any order. A column that no field names is not read.
-- **A cell may be empty only where the field says so:** `Union{Missing, T}`.
+- **A cell may be empty only where the field says so:** `Option{T}`.
 - **A file that does not fit** raises a `CSVError`, one line with the file, the line, the column and the cell: `visit.csv, line 3, column hour: "9h" is no Int`. Its fields `file`, `line`, `column`, `cell` and `msg` are strings and a number.
-- **A cell type of your own** needs `tryparse` and a membership: `@implement CSVCell Dose`. Then `dose::Dose` and `dose::Union{Missing, Dose}` are fields.
+- **A cell type of your own** needs `tryparse` and a membership: `@implement CSVCell Dose`. Then `dose::Dose` and `dose::Option{Dose}` are fields.
 
 ## The package
 
@@ -28,7 +28,7 @@ t.conc                                  # a Vector{Union{Missing, Float64}}, in 
 - **`CSVCore`** (`src/CSVCore.jl`): the trait module (`@trait_module`).
   - `@trait CSVCell`: a cell type, any with `tryparse(T, cell)`. Members: `Int`, `Float64`, `Bool`.
   - `@trait CSVColumn{T} <: Column{T}`: a column the reader parses cells into, with the operations `parsecell!(c, s, a, b)::Bool` and `emptylike(c)::Self`, and `T = eltype(Self)`.
-  - Members: `Vector{T}` and `Vector{Union{Missing,T}}` of every `CSVCell`, by two families; the vectors of `String` and `Union{Missing,String}`.
+  - Members: `Vector{T}` and `Vector{Option{T}}` of every `CSVCell`, by two families; the vectors of `String` and `Option{String}`.
   - `defaulttypes()`, `addtype!(types, c)`: the candidate column types, as empty columns in a `Vector{CSVColumn}`; `readtable(s, delim, types, file)`.
   - `Fields`, `addfield!`, `readschema(s, delim, fields, file)`: a schema as names and empty columns, so the loops are compiled per column type and not per schema.
   - `CSVError`.

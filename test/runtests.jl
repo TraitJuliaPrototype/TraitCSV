@@ -25,7 +25,7 @@ using InlineStrings: String15
     # missing cells: an empty cell, in a column of numbers
     tm = TraitCSV.parse("t,s1,n,tag\n0.1,1.5,1,a\n0.2,,2,b\n0.3,2.5,,\n")
     dm = describe(tm)
-    @test [s.eltype for s in dm] == ["Float64", "Union{Missing, Float64}", "Union{Missing, Int64}", "String"]
+    @test [s.eltype for s in dm] == ["Float64", "Option{Float64}", "Option{Int64}", "String"]
     @test dm[2].mean == 2.0 && dm[2].nmissing == 1 && dm[3].nmissing == 1 && dm[4].nmissing == 0
     @test ismissing(cell(tm["s1"], 2)) && cell(tm["tag"], 3) == ""
     path = tempname() * ".csv"
@@ -57,13 +57,13 @@ end
 struct Visit
     group::String
     hour::Int
-    conc::Union{Missing, Float64}
+    conc::Option{Float64}
 end
 struct Strict
     hour::Int
     conc::Float64
 end
-"A cell type of the user's own, `12 mg`: one membership makes `Dose` and `Union{Missing, Dose}` types of a field."
+"A cell type of the user's own, `12 mg`: one membership makes `Dose` and `Option{Dose}` types of a field."
 struct Dose; mg::Float64; end
 function Base.tryparse(::Type{Dose}, cell::AbstractString)
     endswith(cell, " mg") || return nothing
@@ -71,7 +71,7 @@ function Base.tryparse(::Type{Dose}, cell::AbstractString)
     return x === nothing ? nothing : Dose(x)
 end
 @implement CSVCell Dose
-struct Given; dose::Dose; next::Union{Missing, Dose}; end
+struct Given; dose::Dose; next::Option{Dose}; end
 struct Odd; z::Complex{Float64}; end
 struct Micro; µg::Float64; end
 "The line `showerror` prints for what `f` raises."
@@ -81,18 +81,18 @@ errorline(f) = try; f(); "no error" catch e; e isa CSVError || rethrow(); sprint
     text = "id,conc,group,hour\n1,0.5,low,0\n2,,high,1\n3,1.5,low,2\n"
     t = TraitCSV.parse(text, Visit)
     @test t isa Table{Visit} && colnames(t) == ["group", "hour", "conc"]    # by name, in the struct's order; `id` is not read
-    @test (@inferred (t -> t.conc)(t)) isa Vector{Union{Missing, Float64}} && (@inferred (t -> t.hour)(t)) == [0, 1, 2]
-    @test (@inferred t[3]) === Visit("low", 2, 1.5) && t[2].conc === missing
+    @test (@inferred (t -> t.conc)(t)) isa Vector{Option{Float64}} && (@inferred (t -> t.hour)(t)) == [0, 1, 2]
+    @test (@inferred t[3]) === Visit("low", 2, 1.5) && ismissing(t[2].conc) && t[2] == Visit("high", 1, missing)
     @test (@inferred TraitCSV.parse(text, Visit)) isa Table{Visit}
     path = tempname() * ".csv"
     write(path, "\ufeff" * replace(text, ',' => ';', "\n" => "\r\n"))      # a byte-order mark, and Windows' line ends
     @test isequal(TraitCSV.read(path, Visit; delim = ';').conc, t.conc)
     # a file without a missing cell has the same type
-    @test TraitCSV.parse("group,hour,conc\nlow,0,1.0\n", Visit).conc isa Vector{Union{Missing, Float64}}
+    @test TraitCSV.parse("group,hour,conc\nlow,0,1.0\n", Visit).conc isa Vector{Option{Float64}}
     @test length(TraitCSV.parse("group,hour,conc\n", Visit)) == 0
     # the schema a file asks for is what it is read with
     @test sprint(print, schema(TraitCSV.parse("group,hour,conc\nlow,0,\nlow,1,2.5\n"), :Visit)) ==
-          "struct Visit\n    group::String\n    hour::Int\n    conc::Union{Missing, Float64}\nend"
+          "struct Visit\n    group::String\n    hour::Int\n    conc::Option{Float64}\nend"
     @test TraitCSV.parse("name\nJosé\nµ\n", @NamedTuple{name::String}).name == ["José", "µ"]
     @test getproperty(TraitCSV.parse("µg\n1.5\n", Micro), :μg) == [1.5]     # Julia's parser reads the micro sign as the Greek letter
 end
@@ -102,6 +102,7 @@ end
     @test t.dose == [Dose(12.0), Dose(3.5)] && isequal(t.next, [missing, Dose(4.0)])
     @test errorline(() -> TraitCSV.parse("dose,next\n12,\n", Given)) == "CSV text, line 2, column dose: \"12\" is no Dose"
     @test_throws "@implement CSVCell ComplexF64" TraitCSV.parse("z\n1\n", Odd)      # the message says how to declare it
+    @test_throws "conc::Option{Float64}" TraitCSV.parse("conc\n1\n", @NamedTuple{conc::Union{Missing,Float64}})     # one form, and the message names it
     @test_throws "a schema is a struct" TraitCSV.parse("z\n1\n", Int)
 end
 
@@ -110,7 +111,7 @@ end
     line(text, S = Strict) = (write(path, text); replace(errorline(() -> TraitCSV.read(path, S)), path => "visit.csv"))
     @test line("hour,concentration\n1,2\n") == "visit.csv: no column conc; the columns are hour, concentration"
     @test line("hour,conc\n1,2\n9h,2\n") == "visit.csv, line 3, column hour: \"9h\" is no Int"
-    @test line("hour,conc\n1,\n") == "visit.csv, line 2, column conc: the cell is empty, and Strict allows no missing cell here (conc::Union{Missing, Float64} does)"
+    @test line("hour,conc\n1,\n") == "visit.csv, line 2, column conc: the cell is empty, and Strict allows no missing cell here (conc::Option{Float64} does)"
     @test line("hour,conc\n1,2\n1\n") == "visit.csv, line 3: 1 cells, the header has 2"
     @test line("") == "visit.csv: no header line"
     # the line is the editor's: a cell over two lines, a blank line, and each kind of line end count

@@ -1,6 +1,6 @@
 # CSVCore: the trait module. What a reader can produce is open, at two traits:
 #   - `CSVCell`: a cell type, any type with Julia's `tryparse(T, cell)`: `Int`, `Float64`, `Bool`, a type of the
-#     user's own. Its columns follow: a `Vector{T}`, and a `Vector{Union{Missing, T}}`, where an empty cell is missing.
+#     user's own. Its columns follow: a `Vector{T}`, and a `Vector{Option{T}}`, where an empty cell is missing.
 #   - `CSVColumn{T} <: Column{T}`: a column the reader parses cells into, cell by cell; what it
 #     produces is a column of a TraitTables table as it is. The columns of every `CSVCell` join here, and
 #     strings; a column that reads its cells another way joins by a membership in its own package or in an
@@ -21,7 +21,7 @@ export CSVColumn, CSVCell, CSVError, Fields, addfield!, cellat, parsecell!, empt
 "The cell in the bytes `a` to `b` of the text (empty where `b < a`)."
 cellat(s::String, a::Int, b::Int)::SubString{String} = b < a ? SubString(s, 1, 0) : SubString(s, a, thisind(s, b))
 
-"A cell type the reader parses by Julia's `tryparse(T, cell)`, `nothing` where the cell is no `T`. `@implement CSVCell T` makes `T` and `Union{Missing, T}` types of a column."
+"A cell type the reader parses by Julia's `tryparse(T, cell)`, `nothing` where the cell is no `T`. `@implement CSVCell T` makes `T` and `Option{T}` types of a column."
 @trait CSVCell begin
     Base.tryparse(::Type{Self}, cell::SubString{String})::Union{Nothing,Self}
 end
@@ -40,22 +40,22 @@ end
     emptylike(c) = T[]
 end
 # columns with missing cells: an empty cell is `missing`
-@implement CSVColumn{Union{Missing,T}} Vector{Union{Missing,T}} where {T <: CSVCell} begin
+@implement CSVColumn{Option{T}} Vector{Option{T}} where {T <: CSVCell} begin
     parsecell!(c, s, a, b) = b < a ? (push!(c, missing); true) :
         (x = tryparse(T, cellat(s, a, b)); x === nothing ? false : (push!(c, x); true))
-    emptylike(c) = Union{Missing,T}[]
+    emptylike(c) = Option{T}[]
 end
 @implement CSVColumn Vector{String} begin
     parsecell!(c, s, a, b) = (push!(c, String(cellat(s, a, b))); true)
     emptylike(c) = String[]
 end
-@implement CSVColumn Vector{Union{Missing,String}} begin
-    parsecell!(c, s, a, b) = (push!(c, b < a ? missing : String(cellat(s, a, b))); true)
-    emptylike(c) = Union{Missing,String}[]
+@implement CSVColumn Vector{Option{String}} begin
+    parsecell!(c, s, a, b) = (b < a ? push!(c, missing) : push!(c, String(cellat(s, a, b))); true)
+    emptylike(c) = Option{String}[]
 end
 
 "The column types tried by default, in order: `Int`, `Float64`, the two with missing cells, `String`."
-defaulttypes()::Vector{CSVColumn} = CSVColumn[Int[], Float64[], Union{Missing,Int}[], Union{Missing,Float64}[], String[]]
+defaulttypes()::Vector{CSVColumn} = CSVColumn[Int[], Float64[], Option{Int}[], Option{Float64}[], String[]]
 "Append a candidate column type (an empty column of it) to `types`."
 addtype!(types::Vector{CSVColumn}, c::CSVColumn)::Vector{CSVColumn} = (push!(types, c); types)
 
@@ -200,7 +200,7 @@ end
 "The cell at `r` of a column did not fit `type`: what the file has there, and what the schema wants."
 function badcell(file::String, line::Int, cell::String, name::String, type::String, schema::String)::CSVError
     isempty(cell) && return CSVError(file, line, name, cell,
-        "the cell is empty, and $schema allows no missing cell here ($name::Union{Missing, $type} does)")
+        "the cell is empty, and $schema allows no missing cell here ($name::Option{$type} does)")
     return CSVError(file, line, name, cell, "$(_quoted(cell)) is no $type")
 end
 

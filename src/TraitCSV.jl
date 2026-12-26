@@ -12,7 +12,7 @@ using TraitTables: TraitTables, Table
 
 include("CSVCore.jl")
 using .CSVCore
-export CSVColumn, CSVCell, CSVError
+export CSVColumn, CSVCell, CSVError, Option
 
 """
     TraitCSV.read(path, S; delim = ',') -> Table{S}
@@ -22,13 +22,13 @@ Read a CSV file of a known schema: `S` is a struct, one row's fields.
     struct Visit
         group::String
         hour::Int
-        conc::Union{Missing, Float64}
+        conc::Option{Float64}
     end
     t = TraitCSV.read("visit1.csv", Visit)
 
 - A field is the column of its name, in any order; a column that no field names is not read.
-- A cell may be empty only where the field's type allows it: `Union{Missing, T}`.
-- `t.conc` is a `Vector{Union{Missing, Float64}}`, in a session and in a built program; `t[i]` is a `Visit`.
+- A cell may be empty only where the field's type allows it: `Option{T}`.
+- `t.conc` is a `Vector{Option{Float64}}`, in a session and in a built program; `t[i]` is a `Visit`.
 - A file that does not fit raises a [`CSVError`](@ref): one line with the file, the line, the column and the cell.
 - A field's type is `String`, or any type with `tryparse` that is declared a cell type: `@implement CSVCell T`.
 
@@ -53,7 +53,7 @@ end
     add = Any[]
     for n in fieldnames(S)
         T = fieldtype(S, n)
-        type = TraitTables.TableCore.typetext(Base.nonmissingtype(T))
+        type = TraitTables.TableCore.typetext(TraitTables.Schemas.valuetype(T))
         push!(add, :(CSVCore.addfield!(f, $(String(n)), $type, _column(Vector{$T}, $(String(n))))))
     end
     return quote
@@ -66,14 +66,15 @@ end
     c = V()
     return c isa CSVColumn ? c : _nocolumntype(eltype(V), name)
 end
-@noinline _nocolumntype(@nospecialize(T), name::String) = throw(ArgumentError(
+@noinline _nocolumntype(@nospecialize(T), name::String) = throw(ArgumentError(T isa Union && Missing <: T ?
+    "field $name: a cell that may be empty is an `Option{T}`, not a union: $name::Option{$(TraitTables.TableCore.typetext(Base.nonmissingtype(T)))}" :
     "field $name: no cell is read as $T. Declare how: define tryparse(::Type{$T}, cell::AbstractString), then @implement CSVCell $T"))
 
 """
     TraitCSV.read(path; delim = ',', types = nothing) -> Table
 
 Read a CSV file to look at it. Each column gets the first column type in `types` whose cells all parse: by
-default `Int`, `Float64`, `Union{Missing, Int}`, `Union{Missing, Float64}` (an empty cell is missing), `String`. `types` lists empty columns of the candidate types, in order,
+default `Int`, `Float64`, `Option{Int}`, `Option{Float64}` (an empty cell is missing), `String`. `types` lists empty columns of the candidate types, in order,
 for instance `[Int[], Float64[], String15[], String[]]`.
 
 The file decides the types here, so a program that is built or reads more than one file states them:
@@ -111,7 +112,7 @@ if Base.generating_output(true)
         try; parse(f, S) catch e; sprint(showerror, e) end
     end
     parse("a,b,c,d,e\n1,2.5,,x,\n,,y,z,true\n",
-          @NamedTuple{a::Union{Missing,Int}, b::Union{Missing,Float64}, c::Union{Missing,String}, d::String, e::Union{Missing,Bool}})
+          @NamedTuple{a::Option{Int}, b::Option{Float64}, c::Option{String}, d::String, e::Option{Bool}})
     parse("a\ntrue\n", @NamedTuple{a::Bool})
     rm(path; force = true)
     end
